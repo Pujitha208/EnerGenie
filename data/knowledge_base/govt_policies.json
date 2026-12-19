@@ -1,0 +1,38 @@
+[
+  {
+    "id": "mnre-rooftop-net-metering-2024",
+    "document_name": "Electricity (Rights of Consumers) Amendment Rules — Rooftop Solar Net Metering",
+    "official_source_url": "https://powermin.gov.in/en/content/electricity-rights-consumers-rules",
+    "publication_or_update_date": "2024-02-22",
+    "category": "solar",
+    "eligibility_conditions": "Grid-connected consumers including Commercial & Industrial (C&I) and MSMEs up to sanctioned load / 500 kW (or state SERC limit).",
+    "relevant_extracted_information": "Prosumers are permitted net-metering for rooftop solar PV systems up to 500 kW or up to the sanctioned load, whichever is lower, subject to state Electricity Regulatory Commission (SERC) regulations."
+  },
+  {
+    "id": "bee-pat-sme-energy-audit-2023",
+    "document_name": "Bureau of Energy Efficiency (BEE) — Energy Conservation Act & SME Energy Efficiency Guidelines",
+    "official_source_url": "https://beeindia.gov.in/en/programmes/sme-programme",
+    "publication_or_update_date": "2023-06-15",
+    "category": "efficiency",
+    "eligibility_conditions": "Micro, Small, and Medium Enterprises (MSMEs) in energy-intensive clusters across India.",
+    "relevant_extracted_information": "BEE supports MSME clusters through energy audits, adoption of IE3/IE4 energy-efficient motors, Variable Frequency Drives (VFDs), and Automatic Power Factor Correction (APFC) panels to reduce reactive power penalties and specific energy consumption."
+  },
+  {
+    "id": "cea-co2-baseline-v19-2023",
+    "document_name": "CEA CO2 Baseline Database for the Indian Power Sector (User Guide Version 19.0)",
+    "official_source_url": "https://cea.nic.in/cdm-co2-baseline-database/",
+    "publication_or_update_date": "2023-12-01",
+    "category": "carbon",
+    "eligibility_conditions": "Applicable to all grid-connected electricity consumers in India for Scope 2 GHG accounting.",
+    "relevant_extracted_information": "The weighted average grid emission factor for the Indian power sector is 0.716 tCO2/MWh (0.716 kg CO2/kWh) for Scope 2 baseline and renewable energy avoided-emission calculations."
+  },
+  {
+    "id": "mnre-pm-surya-ghar-ci-note-2024",
+    "document_name": "MNRE PM Surya Ghar: Muft Bijli Yojana — Applicability Clarification",
+    "official_source_url": "https://pmsuryaghar.gov.in/",
+    "publication_or_update_date": "2024-02-29",
+    "category": "finance",
+    "eligibility_conditions": "Central Financial Assistance (CFA) under PM Surya Ghar is strictly for residential households; Commercial & Industrial (C&I) and MSMEs are NOT eligible for residential CFA.",
+    "relevant_extracted_information": "Industrial and commercial consumers are excluded from residential rooftop solar CFA subsidies. MSMEs may instead evaluate Accelerated Depreciation (AD) under the Income Tax Act or state-specific MSME green energy schemes."
+  }
+]

@@ -1,0 +1,11 @@
+Consumer Name: Sri Lakshmi Precision Works Pvt Ltd
+Billing Period: 01-Nov-2026 to 30-Nov-2026
+Billing Days: 30
+Tariff Category: HT Industrial (HT-I)
+Tariff Rate (INR/kWh): 8.50
+Units Consumed (kWh): 12000
+Electricity Charges (INR): 102000
+Maximum Demand (kVA): 68
+Contract Demand (kVA): 80
+Power Factor: 0.86
+Total Bill Amount (INR): 118500
