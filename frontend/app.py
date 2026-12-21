@@ -7,7 +7,21 @@ import httpx
 import pandas as pd
 import streamlit as st
 
-BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000")
+def _resolve_backend_url() -> str:
+    """Resolve backend URL from environment or Streamlit Secrets, stripping trailing slash."""
+    env_url = os.getenv("BACKEND_URL", "").strip()
+    if env_url:
+        return env_url.rstrip("/")
+    try:
+        secret_url = str(st.secrets.get("BACKEND_URL", "")).strip()
+        if secret_url:
+            return secret_url.rstrip("/")
+    except Exception:
+        pass
+    return "http://127.0.0.1:8000"
+
+
+BACKEND_URL = _resolve_backend_url()
 
 st.set_page_config(
     page_title="EnerGenie 2.0 — SME Energy Intelligence",
