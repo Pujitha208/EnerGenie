@@ -11,6 +11,18 @@ class BillPDFError(ValueError):
     """Raised when a PDF bill cannot be read or contains no extractable text."""
 
 
+def is_ocr_available() -> bool:
+    """Return True if optional OCR packages AND external tesseract binary are available."""
+    import shutil
+
+    try:
+        import pdf2image  # noqa: F401
+        import pytesseract  # noqa: F401
+    except ImportError:
+        return False
+    return shutil.which("tesseract") is not None
+
+
 def extract_text_from_pdf(source: Union[Path, str, bytes]) -> str:
     """Extract plain text from a PDF file path or raw PDF bytes."""
     try:

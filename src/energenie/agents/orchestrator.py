@@ -17,6 +17,7 @@ from energenie.models.calculations import (
 from energenie.models.recommendation import (
     AgentStatus,
     ConsolidatedAdvisoryResult,
+    FieldProvenance,
     SpecialistAgentOutput,
 )
 
@@ -151,9 +152,22 @@ class EnergyOrchestrator:
                 error="Dependency Usage Analyzer or Solar Sizing failed.",
             )
 
+        provenance: dict[str, FieldProvenance] = {
+            "units_kwh": FieldProvenance.USER_CONFIRMED,
+            "bill_amount_inr": FieldProvenance.USER_CONFIRMED,
+            "power_factor": FieldProvenance.USER_CONFIRMED if bill.power_factor is not None else FieldProvenance.MISSING,
+            "available_rooftop_sqm": (
+                FieldProvenance.FACILITY_VERIFIED
+                if facility and facility.available_rooftop_sqm is not None
+                else FieldProvenance.MISSING
+            ),
+            "billing_days": FieldProvenance.USER_CONFIRMED if bill.billing_days != 30 else FieldProvenance.ASSUMED,
+        }
+
         return ConsolidatedAdvisoryResult(
             bill=bill,
             missing_bill_fields=missing_bill_fields or [],
+            provenance=provenance,
             agent_outputs=outputs,
             failed_agents=failed_agents,
             all_assumptions=all_assumptions,

@@ -78,6 +78,7 @@ class FinanceROIResult(BaseModel):
     net_annual_savings_inr: float
     simple_payback_years: Optional[float] = None
     simple_payback_months: Optional[float] = None
+    annual_roi_pct: Optional[float] = None
     subsidy_eligible: Optional[bool] = None
     subsidy_notes: str
     assumptions_and_limitations: list[str] = Field(default_factory=list)
@@ -88,7 +89,8 @@ class CarbonConfig(BaseModel):
 
     grid_emission_factor_tco2_per_mwh: float = Field(default=0.716, gt=0)
     emission_factor_source: str = (
-        "Central Electricity Authority (CEA), India — CO2 Baseline Database for the Indian Power Sector (v19.0)"
+        "Central Electricity Authority (CEA), India — CO2 Baseline Database for the Indian Power Sector, "
+        "Version 19.0 (FY 2022–23 historical weighted average, tCO2/MWh)"
     )
 
 
@@ -97,8 +99,10 @@ class CarbonImpactResult(BaseModel):
 
     baseline_monthly_tco2e: float
     baseline_annual_tco2e: float
+    baseline_annual_kgco2e: float = 0.0
     avoided_monthly_tco2e: float
     avoided_annual_tco2e: float
+    avoided_annual_kgco2e: float = 0.0
     emission_factor_tco2_per_mwh: float
     emission_factor_source: str
     methodology: str

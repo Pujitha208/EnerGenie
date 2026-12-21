@@ -21,6 +21,8 @@ class LLMResponse(BaseModel):
 class LLMClient(ABC):
     """Abstract interface for LLM providers."""
 
+    is_mock: bool = False
+
     @abstractmethod
     def generate(
         self,

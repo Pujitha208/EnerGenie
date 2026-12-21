@@ -184,3 +184,79 @@ def test_facility_trends_chronological_billing_order(tmp_path: Path) -> None:
 
     trends = repo.get_facility_trends(fid)
     assert [t["units_kwh"] for t in trends["trends"]] == [10000.0, 11500.0, 13000.0]
+
+
+def test_duplicate_facility_branch_rules_and_concurrency(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify normalized (name, city, state) uniqueness, multi-branch allowance, and 409 handling."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    _setup_m2_services(tmp_path, monkeypatch)
+
+    first = routes.create_facility_endpoint(
+        FacilityProfile(facility_name="GridNova Technologies Pvt. Ltd.", city="Vijayawada", state="Andhra Pradesh")
+    )
+    assert first["id"]
+
+    # a. Same name, same city and state -> 409
+    with pytest.raises(HTTPException) as exc_dup:
+        routes.create_facility_endpoint(
+            FacilityProfile(facility_name="GridNova Technologies Pvt. Ltd.", city="Vijayawada", state="Andhra Pradesh")
+        )
+    assert exc_dup.value.status_code == 409
+
+    # b. Different capitalization & whitespace -> 409
+    with pytest.raises(HTTPException) as exc_case:
+        routes.create_facility_endpoint(
+            FacilityProfile(facility_name="  gridnova technologies pvt. ltd. ", city="vijayawada ", state=" ANDHRA PRADESH")
+        )
+    assert exc_case.value.status_code == 409
+
+    # c. Different city -> allowed
+    diff_city = routes.create_facility_endpoint(
+        FacilityProfile(facility_name="GridNova Technologies Pvt. Ltd.", city="Visakhapatnam", state="Andhra Pradesh")
+    )
+    assert diff_city["id"] != first["id"]
+
+    # d. Different state -> allowed
+    diff_state = routes.create_facility_endpoint(
+        FacilityProfile(facility_name="GridNova Technologies Pvt. Ltd.", city="Vijayawada", state="Telangana")
+    )
+    assert diff_state["id"] != first["id"]
+
+    # e. Existing records remain untouched (3 distinct branches)
+    assert len(routes.list_facilities_endpoint()) == 3
+
+    # f. Concurrent duplicate registration -> only 1 succeeds, others get 409
+    def _attempt(_: int) -> int:
+        try:
+            routes.create_facility_endpoint(
+                FacilityProfile(facility_name="Concurrent Corp", city="Pune", state="Maharashtra")
+            )
+            return 200
+        except HTTPException as exc:
+            return exc.status_code
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        statuses = list(pool.map(_attempt, range(4)))
+    assert statuses.count(200) == 1
+    assert statuses.count(409) == 3
+
+
+def test_get_audit_by_id_and_reload_isolation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify GET /api/v1/audits/{audit_id} returns exact saved data and 404 on missing."""
+    _setup_m2_services(tmp_path, monkeypatch)
+
+    a1 = routes.analyze_bill_sync(units_kwh=8000.0, bill_amount_inr=68000.0, consumer_name="Audit One")
+    a2 = routes.analyze_bill_sync(units_kwh=16000.0, bill_amount_inr=144000.0, consumer_name="Audit Two")
+
+    loaded_1 = routes.get_audit_endpoint(a1["audit_id"])
+    loaded_2 = routes.get_audit_endpoint(a2["audit_id"])
+
+    assert loaded_1["audit_id"] == a1["audit_id"]
+    assert loaded_1["bill"]["units_kwh"] == 8000.0
+    assert loaded_2["audit_id"] == a2["audit_id"]
+    assert loaded_2["bill"]["units_kwh"] == 16000.0
+
+    with pytest.raises(HTTPException) as exc_404:
+        routes.get_audit_endpoint("missing-audit-id")
+    assert exc_404.value.status_code == 404

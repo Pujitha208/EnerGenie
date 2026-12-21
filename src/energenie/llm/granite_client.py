@@ -101,6 +101,7 @@ class MockGraniteClient(LLMClient):
     """Offline mock client for development/testing when IBM API access is unavailable."""
 
     model_id = "mock/ibm-granite-offline"
+    is_mock = True
 
     def validate_connection(self) -> bool:
         return True
@@ -113,21 +114,75 @@ class MockGraniteClient(LLMClient):
         max_tokens: int = 600,
     ) -> LLMResponse:
         """Return a clearly labeled offline mock explanation grounded in the prompt."""
-        snippet = prompt.strip().splitlines()[0][:160] if prompt.strip() else "Energy advisory"
+        lines = [ln.strip() for ln in prompt.strip().splitlines() if ln.strip()]
+        bullet_lines = [ln for ln in lines if ln.startswith("- ")][:6]
+        if bullet_lines:
+            grounded_body = "\n".join(bullet_lines)
+        else:
+            snippet = lines[0][:160] if lines else "Energy advisory"
+            grounded_body = f"Context: {snippet}"
+
         text = (
             "[OFFLINE MOCK RESPONSE — IBM Granite API not connected]\n"
-            f"Summary based on deterministic inputs ({snippet}):\n"
-            "1. Review the Usage Analyzer findings for power factor and demand optimization.\n"
-            "2. Evaluate the Solar Sizing capacity and Finance & ROI payback metrics.\n"
-            "3. Verify any applicable government policies from the retrieved official citations."
+            "Grounded summary from deterministic audit outputs & retrieved policies:\n"
+            f"{grounded_body}"
         )
         return LLMResponse(text=text, model_id=self.model_id, is_mock=True)
 
 
+class GeminiClient(LLMClient):
+    """Live Google Gemini client using the official google-genai SDK."""
+
+    is_mock = False
+
+    def __init__(self, settings: Optional[Settings] = None) -> None:
+        self.settings = settings or get_settings()
+        self.model_id = self.settings.gemini_model_id
+
+    def validate_connection(self) -> bool:
+        return self.settings.is_gemini_configured
+
+    def generate(
+        self,
+        prompt: str,
+        system_prompt: Optional[str] = None,
+        temperature: float = 0.2,
+        max_tokens: int = 600,
+    ) -> LLMResponse:
+        """Generate grounded advisory text via Google Gemini."""
+        if not self.settings.is_gemini_configured:
+            raise LLMError("GEMINI_API_KEY is not configured.")
+        try:
+            from google import genai
+            from google.genai import types
+
+            client = genai.Client(api_key=self.settings.gemini_api_key)
+            config = types.GenerateContentConfig(
+                temperature=temperature,
+                max_output_tokens=max_tokens,
+                system_instruction=system_prompt if system_prompt else None,
+            )
+            response = client.models.generate_content(
+                model=self.model_id,
+                contents=prompt,
+                config=config,
+            )
+            text = (getattr(response, "text", None) or "").strip()
+            if not text:
+                raise LLMError("Google Gemini returned an empty response.")
+            return LLMResponse(text=text, model_id=self.model_id, is_mock=False)
+        except LLMError:
+            raise
+        except Exception as exc:
+            raise LLMError(f"Google Gemini inference failed: {exc}") from exc
+
+
 def get_llm_client(settings: Optional[Settings] = None) -> LLMClient:
-    """Return GraniteClient when credentials are configured, else MockGraniteClient."""
+    """Return GeminiClient when configured, else GraniteClient if configured, else MockGraniteClient."""
     cfg = settings or get_settings()
+    if cfg.is_gemini_configured:
+        return GeminiClient(settings=cfg)
     if cfg.is_granite_configured:
         return GraniteClient(settings=cfg)
-    logger.info("IBM Granite credentials not configured; using MockGraniteClient (offline mode).")
+    logger.info("No live LLM credentials configured; using MockGraniteClient (offline mode).")
     return MockGraniteClient()

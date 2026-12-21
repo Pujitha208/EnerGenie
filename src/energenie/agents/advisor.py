@@ -81,13 +81,52 @@ class EnergyAdvisorService:
             logger.warning("Primary LLM failed (%s); falling back to MockGraniteClient.", exc)
             llm_resp = MockGraniteClient().generate(prompt=prompt)
 
+        explanation = (
+            self._build_offline_advisory(bill=bill, consolidated=consolidated, citations=citations)
+            if llm_resp.is_mock
+            else llm_resp.text
+        )
+
         return FullAdvisoryResponse(
             orchestrator=consolidated,
             policy_citations=citations,
-            ai_explanation=llm_resp.text,
+            ai_explanation=explanation,
             model_id=llm_resp.model_id,
             is_mock_llm=llm_resp.is_mock,
         )
+
+    @staticmethod
+    def _build_offline_advisory(
+        bill: BillData,
+        consolidated: ConsolidatedAdvisoryResult,
+        citations: list[PolicyCitation],
+    ) -> str:
+        """Build a deterministic, audit-grounded executive summary when IBM Granite is offline."""
+        outputs = consolidated.agent_outputs
+        usage_out = outputs.get("Usage Analyzer")
+        solar_out = outputs.get("Solar Sizing")
+        fin_out = outputs.get("Finance & ROI")
+        carbon_out = outputs.get("Carbon Impact")
+
+        lines = [
+            "[OFFLINE RESPONSE — IBM Granite API not connected; deterministic audit-grounded summary]",
+            f"1. Bill & Consumption: {bill.units_kwh:,.0f} kWh over {bill.billing_days} days "
+            f"(Bill: INR {bill.bill_amount_inr:,.0f}, Period: {bill.billing_period or 'N/A'}).",
+        ]
+        if usage_out:
+            lines.append(f"2. Usage Analysis: {usage_out.summary}")
+        if solar_out:
+            lines.append(f"3. Solar Sizing: {solar_out.summary}")
+        if fin_out:
+            roi = fin_out.key_metrics.get("annual_roi_pct")
+            roi_str = f" (Annual ROI: {roi}%)" if roi is not None else ""
+            lines.append(f"4. Finance & ROI: {fin_out.summary}{roi_str}")
+        if carbon_out:
+            lines.append(f"5. Carbon Impact: {carbon_out.summary}")
+        if citations:
+            cit_names = ", ".join(c.document_name for c in citations)
+            lines.append(f"6. Relevant Policies: {cit_names}.")
+        return "\n".join(lines)
 
     def answer_question(self, question: str, advisory_context: dict) -> tuple[str, list[PolicyCitation], str, bool]:
         """Answer a follow-up user question grounded in the audit context and RAG policies."""
@@ -108,4 +147,44 @@ class EnergyAdvisorService:
             logger.warning("Primary LLM failed (%s); falling back to MockGraniteClient.", exc)
             llm_resp = MockGraniteClient().generate(prompt=prompt)
 
-        return llm_resp.text, citations, llm_resp.model_id, llm_resp.is_mock
+        answer = (
+            self._build_offline_answer(question=question, advisory_context=advisory_context, citations=citations)
+            if llm_resp.is_mock
+            else llm_resp.text
+        )
+        return answer, citations, llm_resp.model_id, llm_resp.is_mock
+
+    @staticmethod
+    def _build_offline_answer(
+        question: str,
+        advisory_context: dict,
+        citations: list[PolicyCitation],
+    ) -> str:
+        """Answer a follow-up question deterministically from saved audit outputs."""
+        q = question.lower()
+        agent_outputs = advisory_context.get("agent_outputs", {}) if isinstance(advisory_context, dict) else {}
+        matched: list[str] = []
+
+        topic_map = [
+            (("usage", "bill", "kwh", "tariff", "demand", "power factor"), "Usage Analyzer"),
+            (("solar", "rooftop", "capacity", "kw", "generation"), "Solar Sizing"),
+            (("roi", "payback", "cost", "saving", "finance", "investment", "subsidy"), "Finance & ROI"),
+            (("carbon", "co2", "emission", "cea", "green"), "Carbon Impact"),
+        ]
+        for keywords, agent_name in topic_map:
+            if any(kw in q for kw in keywords) and agent_name in agent_outputs:
+                summary = agent_outputs[agent_name].get("summary", "")
+                if summary:
+                    matched.append(f"- {agent_name}: {summary}")
+
+        if not matched:
+            for agent_name, out in agent_outputs.items():
+                summary = out.get("summary", "")
+                if summary:
+                    matched.append(f"- {agent_name}: {summary}")
+
+        lines = ["[OFFLINE RESPONSE — IBM Granite API not connected; grounded in saved audit]"]
+        lines.extend(matched or ["- No saved audit metrics available for this question."])
+        if citations:
+            lines.append("Retrieved Policies: " + "; ".join(f"{c.document_name} ({c.official_source_url})" for c in citations))
+        return "\n".join(lines)

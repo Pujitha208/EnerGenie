@@ -1,83 +1,43 @@
-# EnerGenie
+# EnerGenie 2.0 — SME Energy Intelligence Platform
 
-**Agentic AI Energy Advisor for Small and Medium Industries**  
-*IBM Innovision AP 2026*
+EnerGenie 2.0 is an AI-powered Energy Intelligence platform for Small and Medium Enterprises (SMEs). It extracts electricity bill data from PDF/TXT bills, runs four deterministic specialist agents, retrieves verified Indian government solar/energy policies via RAG, synthesizes executive advisories with Google Gemini (with a transparent offline fallback), and generates downloadable PDF reports.
 
-## Architecture
+## Problem Statement
+SMEs often lack dedicated energy engineers to interpret utility bills, size rooftop solar PV systems within physical roof constraints, evaluate self-consumption vs. grid-export ROI, and navigate government solar policies. EnerGenie automates this workflow with deterministic calculations and grounded AI explanations.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the complete system architecture, module structure, and design decisions.
+## Key Features
+- **Bill PDF/TXT Extraction**: Extracts consumer name, billing period, billing days, units (`kWh`), bill amount (`INR`), tariff rate, and power factor without fabricating missing fields.
+- **Four Specialist Agents**:
+  1. **Usage Analyzer**: Consumption normalization, effective tariff, and anomaly detection.
+  2. **Solar Sizing**: Rooftop PV capacity (`kW`), daily/monthly/annual generation, required rooftop area (`sq. m` / `sq. ft`), and turnkey installation cost.
+  3. **Finance & ROI**: CapEx, self-consumption vs. grid-export revenue, O&M, net annual savings, simple payback, and annual ROI%.
+  4. **Carbon Impact**: Scope 2 baseline and avoided emissions (`tCO2e` and `kgCO2e`) using CEA v19.0 (`0.716 tCO2/MWh`, FY 2022–23 historical factor).
+- **Solar What-If Simulator**: Compare custom capacities, export tariffs, and optional rooftop area constraints.
+- **Gemini AI Advisor & Policy RAG**: Grounded executive summaries and Q&A using `google-genai` (`gemini-3.5-flash-lite`) and ChromaDB policy retrieval, with automatic `Offline Mock Mode` fallback.
+- **Branded PDF Reports**: Downloadable multi-page PDF reports with Bill Summary, all 4 agent outputs, assumptions, and verified policy citations.
 
-## Local Setup (Windows)
+## Technology Stack
+- **Backend**: Python 3.11, FastAPI, Uvicorn, Pydantic v2
+- **Frontend**: Streamlit, Pandas, httpx
+- **AI & RAG**: Google GenAI SDK (`google-genai`), ChromaDB (`chromadb`)
+- **PDF & Persistence**: `pypdf`, `fpdf2`, SQLite (`energenie.db`)
+- **Testing**: `pytest`
 
-1. **Create and activate a virtual environment:**
+## Quick Start
+1. Create and activate a virtual environment, then install dependencies (see [docs/SETUP.md](docs/SETUP.md)).
+2. Configure `.env` from `.env.example` (set `GEMINI_API_KEY` via `.\scripts\configure_gemini.ps1`).
+3. Start the backend:
    ```powershell
-   python -m venv .venv
-   .\.venv\Scripts\Activate.ps1
+   .\.venv\Scripts\python.exe -m uvicorn energenie.api.main:app --host 127.0.0.1 --port 8000
    ```
-
-2. **Install dependencies (including dev tools):**
+4. Start the frontend:
    ```powershell
-   pip install -e ".[dev]"
+   .\.venv\Scripts\streamlit.exe run frontend\app.py --server.port 8501
    ```
+5. Open `http://localhost:8501`, upload an electricity bill PDF (or enter values manually) in **Bill Analysis**, and click **Run 4-Agent Energy Advisory**.
 
-3. **Configure environment variables:**
-   ```powershell
-   Copy-Item .env.example .env
-   ```
-   Edit `.env` to add your IBM watsonx.ai credentials when ready (optional for offline/mock testing).
-
-4. **Run tests:**
-   ```powershell
-   pytest
-   ```
-
-5. **Run the FastAPI backend:**
-   ```powershell
-   uvicorn energenie.api.main:app --reload
-   ```
-
-6. **Run the Streamlit frontend (in a separate terminal):**
-   ```powershell
-   streamlit run frontend/app.py
-   ```
-
-## Docker Deployment
-
-1. **Validate compose configuration:**
-   ```powershell
-   docker compose config
-   ```
-2. **Build and start backend + frontend:**
-   ```powershell
-   docker compose up --build -d
-   ```
-   - Backend API: `http://localhost:8000` (`/health`)
-   - Frontend UI: `http://localhost:8501`
-   - Persistent SQLite & ChromaDB data are mounted at `./data:/app/data`.
-
-## API Endpoints (v1)
-
-- `GET /health` — Service health check
-- `POST /api/v1/facilities` — Create SME facility profile
-- `GET /api/v1/facilities` — List all facility profiles
-- `GET /api/v1/facilities/{facility_id}` — Get a facility profile
-- `PUT /api/v1/facilities/{facility_id}` — Update a facility profile
-- `GET /api/v1/facilities/{facility_id}/trends` — Monthly consumption, cost, and power factor trends
-- `POST /api/v1/bills/analyze` — Analyze PDF/TXT bill or manual inputs (accepts optional `facility_id`)
-- `GET /api/v1/audits` — List historical audits (supports `facility_id`, `start_date`, `end_date`)
-- `POST /api/v1/chat` — Follow-up Q&A grounded in audit context & government policy RAG
-- `GET /api/v1/reports/{audit_id}/pdf` — Download PDF advisory report
-- `POST /api/v1/solar/what-if` — Compare custom solar capacities with rooftop & export tariff checks
-
-## Database Schema (SQLite)
-
-- `facilities`: `id`, `facility_name`, `industry_category`, `state`, `city`, `is_msme_registered`, `sanctioned_load_kw`, `available_rooftop_sqm`, `tariff_category`, `tariff_rate_inr_per_kwh`, `created_at`, `updated_at`
-- `audits`: `id`, `facility_id`, `consumer_name`, `bill_json`, `advisory_json`, `created_at`
-
-## Security & Multi-Tenant Readiness
-
-> **Important:** The current EnerGenie deployment is **single-tenant / local** and is **not** ready for public multi-tenant SaaS use without an authentication layer.
-
-- **Cross-Facility Endpoints:** `GET /api/v1/facilities` and `GET /api/v1/audits` (when called without `facility_id`) return records across all stored facilities.
-- **Endpoints Requiring Auth Before Public Deployment:** All `/api/v1/facilities*`, `/api/v1/audits*`, `/api/v1/bills/analyze`, `/api/v1/chat`, `/api/v1/reports/*`, and `/api/v1/solar/what-if` endpoints.
-- **Future Ownership Enforcement:** Add JWT/OAuth2 user authentication, store `owner_user_id` on `facilities`, and enforce `facility.owner_user_id == current_user.id` on every facility, audit, chat, and PDF query.
+## Documentation
+- [Architecture](docs/ARCHITECTURE.md)
+- [Tech Stack](docs/TECH_STACK.md)
+- [Setup Guide](docs/SETUP.md)
+- [Testing Guide](docs/TESTING.md)

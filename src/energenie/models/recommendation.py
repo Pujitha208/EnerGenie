@@ -12,7 +12,19 @@ class AgentStatus(str, Enum):
     """Execution status of an individual specialist agent."""
 
     SUCCESS = "success"
+    INSUFFICIENT_DATA = "insufficient_data"
+    INVALID_INPUT = "invalid_input"
     FAILED = "failed"
+
+
+class FieldProvenance(str, Enum):
+    """Origin of a bill or facility field used in calculations."""
+
+    PDF_EXTRACTED = "PDF_EXTRACTED"
+    USER_CONFIRMED = "USER_CONFIRMED"
+    FACILITY_VERIFIED = "FACILITY_VERIFIED"
+    ASSUMED = "ASSUMED"
+    MISSING = "MISSING"
 
 
 class SpecialistAgentOutput(BaseModel):
@@ -32,6 +44,7 @@ class ConsolidatedAdvisoryResult(BaseModel):
 
     bill: BillData
     missing_bill_fields: list[str] = Field(default_factory=list)
+    provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
     agent_outputs: dict[str, SpecialistAgentOutput] = Field(default_factory=dict)
     failed_agents: list[str] = Field(default_factory=list)
     all_assumptions: list[str] = Field(default_factory=list)

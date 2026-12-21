@@ -37,11 +37,19 @@ class Settings(BaseSettings):
     vector_store_dir: Path = PROJECT_ROOT / "data" / "vector_store"
     sample_bills_dir: Path = PROJECT_ROOT / "data" / "sample_bills"
 
+    # Google Gemini
+    gemini_api_key: str = ""
+    gemini_model_id: str = "gemini-3.5-flash-lite"
+
     # IBM watsonx.ai (Granite)
     watsonx_api_key: str = ""
     watsonx_project_id: str = ""
     watsonx_url: str = "https://us-south.ml.cloud.ibm.com"
     granite_model_id: str = "ibm/granite-3-8b-instruct"
+
+    @property
+    def is_gemini_configured(self) -> bool:
+        return bool(self.gemini_api_key.strip())
 
     @property
     def is_granite_configured(self) -> bool:

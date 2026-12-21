@@ -39,7 +39,12 @@ class FinanceROIAgent:
         )
         summary = (
             f"Net investment INR {result.net_investment_inr:,.0f} with est. monthly savings "
-            f"INR {result.gross_monthly_savings_inr:,.0f} and simple payback of {payback_str}."
+            f"INR {result.gross_monthly_savings_inr:,.0f} and simple payback of {payback_str}. "
+            f"Annual solar generation {solar.estimated_annual_generation_kwh:,.0f} kWh: "
+            f"{result.self_consumed_annual_kwh:,.0f} kWh self-consumed at retail tariff "
+            f"INR {result.tariff_used_inr_per_kwh:.2f}/kWh (INR {result.self_consumption_annual_savings_inr:,.0f}/yr) "
+            f"and {result.exported_annual_kwh:,.0f} kWh exported at export tariff "
+            f"INR {result.export_tariff_used_inr_per_kwh:.2f}/kWh (INR {result.export_annual_revenue_inr:,.0f}/yr)."
         )
         output = SpecialistAgentOutput(
             agent_name=self.name,

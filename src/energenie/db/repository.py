@@ -10,6 +10,11 @@ from typing import Any, Optional
 
 from energenie.models.bill import FacilityProfile
 
+
+class DuplicateFacilityError(ValueError):
+    """Raised when a facility with the same name, city, and state already exists."""
+
+
 _DATE_FORMATS = ("%d-%b-%Y", "%d-%m-%Y", "%Y-%m-%d", "%b-%Y", "%b %Y", "%Y-%m")
 
 
@@ -76,6 +81,19 @@ class AuditRepository:
             cols = {row[1] for row in conn.execute("PRAGMA table_info(audits)").fetchall()}
             if "facility_id" not in cols:
                 conn.execute("ALTER TABLE audits ADD COLUMN facility_id TEXT")
+            try:
+                conn.execute(
+                    """
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_facilities_unique_branch
+                    ON facilities (
+                        LOWER(TRIM(facility_name)),
+                        LOWER(TRIM(COALESCE(city, ''))),
+                        LOWER(TRIM(COALESCE(state, '')))
+                    )
+                    """
+                )
+            except sqlite3.IntegrityError:
+                pass  # Preserve existing legacy duplicate rows without crashing startup
             conn.commit()
 
     # --- Facility CRUD ---
@@ -84,33 +102,57 @@ class AuditRepository:
         """Persist a new SME facility profile and return the stored record."""
         if not profile.facility_name or not profile.facility_name.strip():
             raise ValueError("facility_name is required when creating a facility profile.")
+        norm_name = profile.facility_name.strip().lower()
+        norm_city = (profile.city or "").strip().lower()
+        norm_state = (profile.state or "").strip().lower()
+
         facility_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc).isoformat()
         with self._connect() as conn:
-            conn.execute(
+            existing = conn.execute(
                 """
-                INSERT INTO facilities (
-                    id, facility_name, industry_category, state, city,
-                    is_msme_registered, sanctioned_load_kw, available_rooftop_sqm,
-                    tariff_category, tariff_rate_inr_per_kwh, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                SELECT id FROM facilities
+                WHERE LOWER(TRIM(facility_name)) = ?
+                  AND LOWER(TRIM(COALESCE(city, ''))) = ?
+                  AND LOWER(TRIM(COALESCE(state, ''))) = ?
                 """,
-                (
-                    facility_id,
-                    profile.facility_name.strip(),
-                    profile.industry_category,
-                    profile.state,
-                    profile.city,
-                    1 if profile.is_msme_registered else 0,
-                    profile.sanctioned_load_kw,
-                    profile.available_rooftop_sqm,
-                    profile.tariff_category,
-                    profile.tariff_rate_inr_per_kwh,
-                    now,
-                    now,
-                ),
-            )
-            conn.commit()
+                (norm_name, norm_city, norm_state),
+            ).fetchone()
+            if existing:
+                raise DuplicateFacilityError(
+                    f"Facility '{profile.facility_name.strip()}' in "
+                    f"{profile.city or 'N/A'}, {profile.state or 'N/A'} is already registered."
+                )
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO facilities (
+                        id, facility_name, industry_category, state, city,
+                        is_msme_registered, sanctioned_load_kw, available_rooftop_sqm,
+                        tariff_category, tariff_rate_inr_per_kwh, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        facility_id,
+                        profile.facility_name.strip(),
+                        profile.industry_category.strip() if profile.industry_category else None,
+                        profile.state.strip() if profile.state else None,
+                        profile.city.strip() if profile.city else None,
+                        1 if profile.is_msme_registered else 0,
+                        profile.sanctioned_load_kw,
+                        profile.available_rooftop_sqm,
+                        profile.tariff_category.strip() if profile.tariff_category else None,
+                        profile.tariff_rate_inr_per_kwh,
+                        now,
+                        now,
+                    ),
+                )
+                conn.commit()
+            except sqlite3.IntegrityError as exc:
+                raise DuplicateFacilityError(
+                    f"Facility '{profile.facility_name.strip()}' in "
+                    f"{profile.city or 'N/A'}, {profile.state or 'N/A'} is already registered."
+                ) from exc
         return self.get_facility(facility_id)  # type: ignore[return-value]
 
     def get_facility(self, facility_id: str) -> Optional[dict[str, Any]]:

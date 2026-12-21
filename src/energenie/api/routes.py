@@ -11,8 +11,8 @@ from energenie.calculators.carbon_calc import calculate_carbon_impact
 from energenie.calculators.finance_calc import calculate_finance_roi
 from energenie.calculators.usage_calc import analyze_usage
 from energenie.config import get_logger
-from energenie.db.repository import AuditRepository
-from energenie.ingestion.bill_extractor import BillExtractionError, extract_bill_from_text
+from energenie.db.repository import AuditRepository, DuplicateFacilityError
+from energenie.ingestion.bill_extractor import BillExtractionError, extract_bill_from_text, extract_partial_bill_from_text
 from energenie.ingestion.pdf_parser import BillPDFError, extract_text_from_pdf
 from energenie.models.bill import BillData, FacilityProfile
 from energenie.models.calculations import FinanceConfig, SolarSizingConfig, SolarSizingResult
@@ -59,6 +59,29 @@ class SolarWhatIfRequest(BaseModel):
     export_tariff_inr_per_kwh: Optional[float] = Field(default=None, ge=0)
 
 
+def extract_bill_bytes_sync(file_bytes: bytes, filename: Optional[str] = None) -> dict[str, Any]:
+    """Extract and validate electricity bill fields from uploaded PDF/TXT bytes."""
+    if len(file_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Uploaded file exceeds 10 MB limit.")
+    fname = (filename or "").lower()
+    try:
+        if fname.endswith(".pdf"):
+            raw_text = extract_text_from_pdf(file_bytes)
+        else:
+            raw_text = file_bytes.decode("utf-8", errors="strict")
+        parsed = extract_partial_bill_from_text(raw_text)
+        return parsed
+    except (BillPDFError, BillExtractionError, UnicodeDecodeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/bills/extract")
+async def extract_bill_endpoint(file: UploadFile = File(...)) -> dict[str, Any]:
+    """Extract bill fields from an uploaded PDF/TXT file without running full analysis."""
+    content = await file.read()
+    return extract_bill_bytes_sync(file_bytes=content, filename=file.filename)
+
+
 def analyze_bill_sync(
     file_bytes: Optional[bytes] = None,
     filename: Optional[str] = None,
@@ -66,6 +89,9 @@ def analyze_bill_sync(
     bill_amount_inr: Optional[float] = None,
     consumer_name: Optional[str] = None,
     power_factor: Optional[float] = None,
+    tariff_rate_inr_per_kwh: Optional[float] = None,
+    billing_period: Optional[str] = None,
+    billing_days: Optional[int] = None,
     available_rooftop_sqm: Optional[float] = None,
     facility_id: Optional[str] = None,
 ) -> dict[str, Any]:
@@ -90,9 +116,12 @@ def analyze_bill_sync(
         try:
             bill = BillData(
                 consumer_name=consumer_name,
+                billing_period=billing_period,
+                billing_days=billing_days if billing_days is not None else 30,
                 units_kwh=units_kwh,
                 bill_amount_inr=bill_amount_inr,
                 power_factor=power_factor,
+                tariff_rate_inr_per_kwh=tariff_rate_inr_per_kwh,
             )
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Invalid bill parameters: {exc}") from exc
@@ -134,6 +163,9 @@ async def analyze_bill_endpoint(
     bill_amount_inr: Optional[float] = Form(default=None),
     consumer_name: Optional[str] = Form(default=None),
     power_factor: Optional[float] = Form(default=None),
+    tariff_rate_inr_per_kwh: Optional[float] = Form(default=None),
+    billing_period: Optional[str] = Form(default=None),
+    billing_days: Optional[int] = Form(default=None),
     available_rooftop_sqm: Optional[float] = Form(default=None),
     facility_id: Optional[str] = Form(default=None),
 ) -> dict[str, Any]:
@@ -147,6 +179,9 @@ async def analyze_bill_endpoint(
         bill_amount_inr=bill_amount_inr,
         consumer_name=consumer_name,
         power_factor=power_factor,
+        tariff_rate_inr_per_kwh=tariff_rate_inr_per_kwh,
+        billing_period=billing_period,
+        billing_days=billing_days,
         available_rooftop_sqm=available_rooftop_sqm,
         facility_id=facility_id,
     )
@@ -201,6 +236,10 @@ def solar_what_if_endpoint(payload: SolarWhatIfRequest) -> dict[str, Any]:
         else FinanceConfig()
     )
     avail_sqm = payload.available_rooftop_sqm
+    if avail_sqm is None and record.get("facility_id"):
+        fac = get_repository().get_facility(record["facility_id"])
+        if fac and fac.get("available_rooftop_sqm") is not None:
+            avail_sqm = float(fac["available_rooftop_sqm"])
 
     scenarios: list[dict[str, Any]] = []
     for cap_kw in payload.capacities_kw:
@@ -244,6 +283,7 @@ def solar_what_if_endpoint(payload: SolarWhatIfRequest) -> dict[str, Any]:
                 "monthly_savings_inr": fin.gross_monthly_savings_inr,
                 "net_annual_savings_inr": fin.net_annual_savings_inr,
                 "payback_years": fin.simple_payback_years,
+                "annual_roi_pct": fin.annual_roi_pct,
                 "avoided_annual_tco2e": carbon.avoided_annual_tco2e,
             }
         )
@@ -255,6 +295,8 @@ def create_facility_endpoint(profile: FacilityProfile) -> dict[str, Any]:
     """Create a persistent SME facility profile."""
     try:
         return get_repository().create_facility(profile)
+    except DuplicateFacilityError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -303,3 +345,19 @@ def list_audits_endpoint(
         start_date=start_date,
         end_date=end_date,
     )
+
+
+@router.get("/audits/{audit_id}")
+def get_audit_endpoint(audit_id: str) -> dict[str, Any]:
+    """Retrieve an exact saved audit record by ID without recalculating."""
+    record = get_repository().get_audit(audit_id)
+    if not record:
+        raise HTTPException(status_code=404, detail=f"Audit ID '{audit_id}' not found.")
+    return {
+        "audit_id": record["id"],
+        "facility_id": record["facility_id"],
+        "consumer_name": record["consumer_name"],
+        "bill": record["bill"],
+        "created_at": record["created_at"],
+        **record["advisory"],
+    }

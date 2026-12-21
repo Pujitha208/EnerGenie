@@ -55,3 +55,56 @@ def test_offline_hash_embedding_config_roundtrip() -> None:
     rebuilt = OfflineHashEmbeddingFunction.build_from_config(cfg)
     assert rebuilt.dim == 64
     assert len(rebuilt(["solar policy"])[0]) == 64
+
+
+def test_gemini_client_success_and_missing_credentials(monkeypatch) -> None:
+    """Verify GeminiClient returns live response when configured and raises LLMError when missing."""
+    from types import SimpleNamespace
+    import pytest
+    from energenie.config.settings import Settings
+    from energenie.llm.base import LLMError
+    from energenie.llm.granite_client import GeminiClient, MockGraniteClient, get_llm_client
+
+    # Missing credentials -> get_llm_client returns MockGraniteClient
+    empty_settings = Settings(gemini_api_key="", watsonx_api_key="", watsonx_project_id="")
+    assert isinstance(get_llm_client(empty_settings), MockGraniteClient)
+
+    unconfigured = GeminiClient(settings=empty_settings)
+    with pytest.raises(LLMError):
+        unconfigured.generate("Hello")
+
+    # Configured -> mocked google.genai.Client
+    class FakeModels:
+        def generate_content(self, model, contents, config):
+            return SimpleNamespace(text="Gemini live advisory response.")
+
+    class FakeGenAIClient:
+        def __init__(self, api_key):
+            self.models = FakeModels()
+
+    monkeypatch.setattr("google.genai.Client", FakeGenAIClient)
+    live_settings = Settings(gemini_api_key="test-key-not-real", gemini_model_id="gemini-2.5-flash")
+    client = get_llm_client(live_settings)
+    assert isinstance(client, GeminiClient)
+    resp = client.generate("Summarize solar audit")
+    assert resp.is_mock is False
+    assert resp.model_id == "gemini-2.5-flash"
+    assert resp.text == "Gemini live advisory response."
+
+
+def test_advisor_falls_back_to_mock_on_gemini_failure() -> None:
+    """Verify EnergyAdvisorService falls back to offline mode if GeminiClient raises LLMError."""
+    from energenie.agents.advisor import EnergyAdvisorService
+    from energenie.llm.base import LLMError
+    from energenie.llm.granite_client import GeminiClient
+    from energenie.models.bill import BillData
+
+    class FailingGeminiClient(GeminiClient):
+        def generate(self, prompt, system_prompt=None, temperature=0.2, max_tokens=600):
+            raise LLMError("Simulated API failure")
+
+    service = EnergyAdvisorService(llm_client=FailingGeminiClient())
+    bill = BillData(units_kwh=12000.0, billing_days=30, bill_amount_inr=102000.0)
+    res = service.generate_advisory(bill=bill)
+    assert res.is_mock_llm is True
+    assert "OFFLINE RESPONSE" in res.ai_explanation

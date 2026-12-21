@@ -58,3 +58,15 @@ def test_orchestrator_isolates_agent_failure() -> None:
     assert result.agent_outputs["Finance & ROI"].status == AgentStatus.SUCCESS
     assert result.agent_outputs["Carbon Impact"].status == AgentStatus.FAILED
     assert "Simulated carbon calculation error" in (result.agent_outputs["Carbon Impact"].error or "")
+
+
+def test_orchestrator_records_field_provenance() -> None:
+    """Verify orchestrator records provenance for present and missing fields."""
+    from energenie.models.recommendation import FieldProvenance
+
+    orchestrator = EnergyOrchestrator()
+    bill_missing_pf = BillData(units_kwh=10000.0, bill_amount_inr=85000.0, power_factor=None)
+    result = orchestrator.run(bill=bill_missing_pf, missing_bill_fields=["power_factor"])
+    assert result.provenance["units_kwh"] == FieldProvenance.USER_CONFIRMED
+    assert result.provenance["power_factor"] == FieldProvenance.MISSING
+    assert result.provenance["available_rooftop_sqm"] == FieldProvenance.MISSING
