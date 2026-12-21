@@ -31,3 +31,12 @@ In a second PowerShell terminal, start the Streamlit frontend (port `8501`):
 ```powershell
 .\.venv\Scripts\streamlit.exe run frontend\app.py --server.port 8501
 ```
+
+## 4. Cloud Deployment (Render + Streamlit Community Cloud)
+- **Backend (Render)**:
+  - Uses `render.yaml` (`uvicorn energenie.api.main:app --host 0.0.0.0 --port $PORT`, `PYTHONPATH=src`, `healthCheckPath: /health`).
+  - Set `GEMINI_API_KEY` in Render Environment Variables (never commit keys).
+  - Note: Render's free tier uses an ephemeral filesystem; attach a persistent disk mounted at `data/` if you need SQLite (`energenie.db`) to persist across restarts.
+- **Frontend (Streamlit Community Cloud)**:
+  - Main file path: `frontend/app.py` (dependencies installed from `requirements.txt`).
+  - Set `BACKEND_URL` in Streamlit Secrets/Environment to your deployed Render URL (e.g. `https://energenie-api.onrender.com`).
